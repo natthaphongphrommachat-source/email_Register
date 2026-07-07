@@ -1,0 +1,363 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <base target="_top">
+  <!-- ✅ แก้ไขบัค #1: เพิ่มการนำเข้า SweetAlert2 CDN เพื่อป้องกัน Swal is not defined -->
+  <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Creepster&family=Mitr:wght@300;400;500&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --blood-red: #8b0000;
+      --bright-red: #ff3333;
+      --dark-void: #0a0a0a;
+      --grave-gray: #1a1a1a;
+    }
+
+    body {
+      background-color: var(--dark-void);
+      color: #ffffff;
+      font-family: 'Mitr', sans-serif;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      min-height: 100vh;
+      margin: 0;
+      padding: 20px;
+      overflow-x: hidden;
+      background-image: radial-gradient(circle at center, #2a0000 0%, #0a0a0a 70%);
+    }
+
+    .container {
+      background: rgba(26, 26, 26, 0.95);
+      border: 2px solid var(--blood-red);
+      box-shadow: 0 0 30px rgba(255, 0, 0, 0.35);
+      padding: 35px 40px;
+      border-radius: 12px;
+      width: 100%;
+      max-width: 380px;
+      text-align: center;
+      backdrop-filter: blur(10px);
+      transition: all 0.4s ease;
+    }
+
+    h2 {
+      font-family: 'Creepster', cursive;
+      font-size: 3.2rem;
+      letter-spacing: 4px;
+      color: var(--bright-red);
+      margin: 0 0 25px 0;
+      text-shadow: 0 0 12px var(--blood-red), 2px 2px 6px #000;
+      animation: pulse 2s infinite alternate;
+    }
+
+    @keyframes pulse {
+      0% { text-shadow: 0 0 10px var(--blood-red); }
+      100% { text-shadow: 0 0 25px var(--bright-red), 0 0 5px #fff; }
+    }
+
+    .form-group {
+      margin-bottom: 20px;
+      text-align: left;
+    }
+
+    label {
+      font-size: 0.9rem;
+      color: #cccccc;
+      display: block;
+      margin-bottom: 6px;
+      font-weight: 300;
+    }
+
+    input {
+      width: 100%;
+      padding: 12px 15px;
+      background: #050505;
+      border: 1px solid #444;
+      border-radius: 6px;
+      color: #fff;
+      font-size: 1rem;
+      font-family: 'Mitr', sans-serif;
+      box-sizing: border-box;
+      transition: all 0.3s;
+    }
+
+    input:focus {
+      outline: none;
+      border-color: var(--bright-red);
+      box-shadow: 0 0 12px rgba(255, 51, 51, 0.4);
+    }
+
+    button {
+      width: 100%;
+      padding: 14px;
+      background: var(--blood-red);
+      color: #fff;
+      border: none;
+      border-radius: 6px;
+      font-size: 1.1rem;
+      cursor: pointer;
+      font-weight: 500;
+      font-family: 'Mitr', sans-serif;
+      transition: all 0.3s;
+      box-shadow: 0 4px 15px rgba(0,0,0,0.6);
+      margin-top: 10px;
+    }
+
+    button:hover {
+      background: var(--bright-red);
+      box-shadow: 0 0 18px var(--bright-red);
+      transform: translateY(-2px);
+    }
+
+    button:disabled {
+      background: #444;
+      cursor: not-allowed;
+      transform: none;
+      box-shadow: none;
+    }
+
+    .toggle-text {
+      margin-top: 25px;
+      font-size: 0.9rem;
+      color: #888;
+    }
+
+    .toggle-text a {
+      color: var(--bright-red);
+      text-decoration: none;
+      cursor: pointer;
+      font-weight: 500;
+    }
+
+    .toggle-text a:hover {
+      text-decoration: underline;
+    }
+
+    .loader {
+      display: none;
+      margin: 20px auto 10px auto;
+      border: 3px solid #222;
+      border-top: 3px solid var(--bright-red);
+      border-radius: 50%;
+      width: 32px;
+      height: 32px;
+      animation: spin 0.8s linear infinite;
+    }
+
+    @keyframes spin {
+      0% { transform: rotate(0deg); }
+      100% { transform: rotate(360deg); }
+    }
+
+    .message {
+      margin-top: 15px;
+      font-size: 0.95rem;
+      font-weight: 500;
+      min-height: 24px;
+      line-height: 1.4;
+    }
+
+    .success-screen {
+      display: none;
+      padding: 20px 0;
+    }
+  </style>
+</head>
+<body>
+
+  <!-- หน้าเข้าสู่ระบบ (Login) -->
+  <div class="container" id="loginCard">
+    <h2>The Gate</h2>
+    <div class="form-group">
+      <label>📧 อีเมลผู้ล่วงลับ (Email)</label>
+      <input type="email" id="loginEmail" placeholder="Enter your email..." autocomplete="email">
+    </div>
+    <div class="form-group">
+      <label>🔑 รหัสผ่านทลายมิติ (Password)</label>
+      <!-- ✅ แก้ไขบัค #2: ตรวจสอบ ID ให้เป็น loginPassword ตรงกับที่ JavaScript เรียกใช้ -->
+      <input type="password" id="loginPassword" placeholder="Enter your password..." autocomplete="current-password">
+    </div>
+    <!-- ✅ แก้ไขบัค #3: ส่ง event เข้าในฟังก์ชัน onclick ป้องกัน undefined error -->
+    <button id="btnLogin" onclick="handleLogin(event)">เข้าสู่ระบบ</button>
+    
+    <div class="loader" id="loginLoader"></div>
+    <div class="message" id="loginMessage"></div>
+
+    <div class="toggle-text">
+      ยังไม่มีพันธสัญญาดั้งเดิม? <a onclick="switchCard('register')">ลงทะเบียนที่นี่</a>
+    </div>
+  </div>
+
+  <!-- หน้าลงทะเบียน (Register) -->
+  <div class="container" id="registerCard" style="display: none;">
+    <h2>Ritual</h2>
+    <div class="form-group">
+      <label>👤 นามสมมุติ (Username)</label>
+      <input type="text" id="regUser" placeholder="Choose your username..." autocomplete="username">
+    </div>
+    <div class="form-group">
+      <label>📧 อีเมลรับสาส์นเตือน (Email)</label>
+      <input type="email" id="regEmail" placeholder="Your real email..." autocomplete="email">
+    </div>
+    <div class="form-group">
+      <label>🔒 ผูกรหัสลับ (Password)</label>
+      <input type="password" id="regPassword" placeholder="Create strong password..." autocomplete="new-password">
+    </div>
+    <button id="btnReg" onclick="handleRegister()">เริ่มพิธีกรรมลงทะเบียน</button>
+    
+    <div class="loader" id="registerLoader"></div>
+    <div class="message" id="registerMessage"></div>
+
+    <div class="toggle-text">
+      เคยลงทัณฑ์ไว้แล้ว? <a onclick="switchCard('login')">กลับหน้าเข้าสู่ระบบ</a>
+    </div>
+  </div>
+
+  <!-- หน้าจอสำเร็จหลัง Login -->
+  <div class="container success-screen" id="successCard">
+    <h2>Sanctuary</h2>
+    <div style="font-size: 3.5rem; margin: 15px 0;">👁️</div>
+    <h3 style="color: #33ff33; margin-bottom: 10px;">ประตูแห่งความมืดเปิดออกแล้ว!</h3>
+    <p id="welcomeUserText" style="color: #ccc; font-size: 1rem;"></p>
+    <button onclick="location.reload()" style="background: #333; margin-top: 20px;">ออกจากระบบ</button>
+  </div>
+
+  <script>
+    function switchCard(card) {
+      document.getElementById('loginMessage').innerText = '';
+      document.getElementById('registerMessage').innerText = '';
+      
+      if(card === 'login') {
+        document.getElementById('registerCard').style.display = 'none';
+        document.getElementById('loginCard').style.display = 'block';
+      } else {
+        document.getElementById('loginCard').style.display = 'none';
+        document.getElementById('registerCard').style.display = 'block';
+      }
+    }
+
+    function handleLogin(event) {
+      if (event && event.preventDefault) {
+        event.preventDefault();
+      }
+      
+      var email = document.getElementById('loginEmail').value.trim();
+      // ✅ แก้ไขบัค: เปลี่ยนจาก getElementById('loginPass') เป็น 'loginPassword' ให้ตรงกับ HTML
+      var pass = document.getElementById('loginPassword').value;
+      
+      if (!email || !pass) {
+        Swal.fire({ icon: 'warning', title: 'แจ้งเตือน', text: 'กรุณากรอกอีเมลและรหัสผ่านให้ครบถ้วน', confirmButtonColor: '#8b0000' });
+        return;
+      }
+      
+      Swal.fire({
+        title: 'กำลังตรวจสอบดวงวิญญาณ...',
+        text: 'โปรดรอสักครู่ ขณะที่ความมืดกำลังค้นหาทำเนียบคนตาย',
+        allowOutsideClick: false,
+        didOpen: () => { Swal.showLoading(); }
+      });
+
+      google.script.run
+        .withSuccessHandler(function(response) {
+          if (response && response.success) {
+            // ✅ แก้ไขบัคจริงใน Iframe/Sandbox: สร้างปุ่มลิงก์ HTML สำรองใน Swal ป้องกันเบราว์เซอร์บล็อกสคริปต์เปลี่ยนหน้าอัตโนมัติ
+            Swal.fire({
+              icon: 'success',
+              title: 'เข้าสู่ระบบสำเร็จ!',
+              html: '<p style="color:#fff;font-size:1.1rem;">ยินดีต้อนรับคุณ <b>' + (response.userData ? response.userData.username : 'ผู้ใช้งาน') + '</b></p>' +
+                    '<p style="color:#bbb;font-size:0.9rem;margin:15px 0;line-height:1.5;">กำลังนำท่านไปที่ Google.com<br><i>(หากเบราว์เซอร์บล็อก Popup อัตโนมัติ กรุณากดปุ่มด้านล่าง)</i></p>' +
+                    '<a href="https://www.google.com" target="_top" style="display:inline-block;padding:14px 28px;background:#8b0000;color:#fff;border-radius:6px;text-decoration:none;font-weight:bold;box-shadow:0 0 20px rgba(255,0,0,0.6);margin-top:10px;font-size:1.1rem;">[ 🌐 คลิกที่นี่เพื่อไป Google.com ทันที ]</a>',
+              showConfirmButton: false,
+              allowOutsideClick: false
+            });
+
+            // พยายาม Redirect อัตโนมัติในทุกช่องทางที่เป็นไปได้ (ครอบคลุมทั้งหน้าต่าง Top และ Sandbox)
+            setTimeout(function() {
+              try { window.open("https://www.google.com", "_top"); } catch(e){}
+              try { window.top.location.href = "https://www.google.com"; } catch(e){}
+              try { window.location.href = "https://www.google.com"; } catch(e){}
+            }, 1200);
+
+          } else {
+            Swal.fire({ 
+              icon: 'error', 
+              title: 'ความมืดปฏิเสธท่าน!', 
+              text: response ? response.message : 'เกิดข้อผิดพลาดในการตรวจสอบ',
+              confirmButtonColor: '#8b0000'
+            });
+          }
+        })
+        .withFailureHandler(function(error) {
+          Swal.fire({ 
+            icon: 'error', 
+            title: 'การเชื่อมต่อล้มเหลว', 
+            text: 'วิญญาณร้ายรบกวนสัญญาณ: ' + error.message,
+            confirmButtonColor: '#8b0000'
+          });
+        })
+        .loginUser(email, pass);
+    }
+
+    function handleRegister() {
+      const user = document.getElementById('regUser').value.trim();
+      const email = document.getElementById('regEmail').value.trim();
+      const pass = document.getElementById('regPassword').value;
+      const msg = document.getElementById('registerMessage');
+      const loader = document.getElementById('registerLoader');
+      const btn = document.getElementById('btnReg');
+
+      if (!user || !email || !pass) {
+        msg.style.color = '#ff3333';
+        msg.innerText = '⚠️ อย่าละเลยการใส่ข้อมูลในพิธีกรรม!';
+        return;
+      }
+
+      msg.innerText = '';
+      loader.style.display = 'block';
+      btn.disabled = true;
+
+      google.script.run
+        .withSuccessHandler(function(response) {
+          loader.style.display = 'none';
+          btn.disabled = false;
+          if (response && response.success) {
+            msg.style.color = '#33ff33';
+            msg.innerText = "🧛 " + response.message;
+            document.getElementById('regUser').value = '';
+            document.getElementById('regEmail').value = '';
+            document.getElementById('regPassword').value = '';
+            
+            Swal.fire({
+              icon: 'success',
+              title: 'พิธีกรรมลงทะเบียนสำเร็จ!',
+              text: 'ระบบได้ส่งสาส์นเตือนไปยังอีเมลของท่านแล้ว โปรดคลิกลิงก์ในอีเมลเพื่อยืนยันจิตวิญญาณภายใน 24 ชม.',
+              confirmButtonColor: '#8b0000'
+            });
+          } else {
+            msg.style.color = '#ff3333';
+            msg.innerText = "❌ " + (response ? response.message : 'ไม่สามารถลงทะเบียนได้');
+            Swal.fire({
+              icon: 'error',
+              title: 'พิธีกรรมล้มเหลว',
+              text: response ? response.message : 'เกิดข้อผิดพลาดที่ไม่ทราบสาเหตุ',
+              confirmButtonColor: '#8b0000'
+            });
+          }
+        })
+        .withFailureHandler(function(err) {
+          loader.style.display = 'none';
+          btn.disabled = false;
+          msg.style.color = '#ff3333';
+          msg.innerText = "วิญญาณร้ายรบกวนระบบ: " + err.message;
+          Swal.fire({
+            icon: 'error',
+            title: 'เชื่อมต่อเซิร์ฟเวอร์ไม่ได้',
+            text: err.message,
+            confirmButtonColor: '#8b0000'
+          });
+        })
+        .registerUser(user, email, pass);
+    }
+  </script>
+</body>
+</html>

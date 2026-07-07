@@ -1,0 +1,354 @@
+/**
+ * ============================================================================
+ * THE CHAMBER OF AUTHENTICATE - PRODUCTION READY GAS BACKEND
+ * ============================================================================
+ * พัฒนาและแก้ไขข้อผิดพลาดโดย: AI Studio Engineering Team
+ * ระบบป้องกัน: Gmail Bot Scanner Protection, Token Expiry Check, Secure Hashing
+ * ============================================================================
+ */
+
+// รหัสสเปรดชีต (Spreadsheet ID) และ ชื่อแท็บตาราง (Tab Name)
+const SPREADSHEET_ID = "1bIP4wT7WWYXT759shaPcWRCzIDA6GOAx2ml6zN7LS3c";
+const SHEET_TAB_NAME = "Users";
+const SECRET_PEPPER = "CHAMBER_OF_DARKNESS_SECRET_SALT_2026";
+const TOKEN_EXPIRY_HOURS = 24; // อายุของ Token (ชั่วโมง)
+
+/**
+ * จัดการคำขอ HTTP GET (เปิดหน้าเว็บหลัก หรือ หน้าต่างยืนยันตัวตน)
+ */
+function doGet(e) {
+  // หากเป็นคำขอจากลิงก์ยืนยันตัวตนในอีเมล (?action=verify&token=...)
+  if (e && e.parameter && e.parameter.action === 'verify' && e.parameter.token) {
+    
+    // ✅ ระบบป้องกันบอท (Anti-Bot Protection):
+    // บอทสแกนอีเมล (เช่น Gmail Safe Browsing, Outlook) จะโหลดลิงก์ GET อัตโนมัติ
+    // เราจึงแสดงหน้า Landing Page ให้ "มนุษย์" คลิกปุ่มยืนยันอีกครั้ง แทนการตัดสถานะทันที
+    return showVerificationLandingPage(e.parameter.token);
+  }
+  
+  // เปิดหน้าเว็บแอปพลิเคชันหลัก (หน้าเข้าสู่ระบบและลงทะเบียน)
+  return HtmlService.createTemplateFromFile('Index')
+      .evaluate()
+      .setTitle('The Chamber of Authentication')
+      .addMetaTag('viewport', 'width=device-width, initial-scale=1')
+      .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
+}
+
+/**
+ * รับ URL ของ Web App ปัจจุบัน (สำหรับสร้างลิงก์ในอีเมล)
+ */
+function getAppUrl() {
+  return ScriptApp.getService().getUrl();
+}
+
+/**
+ * เข้ารหัสรหัสผ่านพร้อม Salt และ Pepper (SHA-256)
+ */
+function hashPassword(password, email) {
+  var saltedInput = String(password) + "|" + String(email).trim().toLowerCase() + "|" + SECRET_PEPPER;
+  var digest = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, saltedInput, Utilities.Charset.UTF_8);
+  var hash = '';
+  for (var i = 0; i < digest.length; i++) {
+    var byteStr = (digest[i] & 0xFF).toString(16);
+    if (byteStr.length == 1) byteStr = '0' + byteStr;
+    hash += byteStr;
+  }
+  return hash;
+}
+
+/**
+ * ฟังก์ชันช่วยเปิดแท็บ Google Sheet อย่างปลอดภัย
+ */
+function getTargetSheet() {
+  var ss;
+  try {
+    ss = SpreadsheetApp.openById(SPREADSHEET_ID);
+  } catch (err) {
+    ss = SpreadsheetApp.getActiveSpreadsheet();
+  }
+  var sheet = ss.getSheetByName(SHEET_TAB_NAME);
+  if (!sheet) {
+    // หากไม่พบชื่อแท็บ ให้สร้างใหม่พร้อมหัวตาราง
+    sheet = ss.insertSheet(SHEET_TAB_NAME);
+    sheet.appendRow(["User ID", "Username", "Email", "Password Hash", "Status", "Token", "Created At (Timestamp)"]);
+    sheet.getRange(1, 1, 1, 7).setFontWeight("bold").setBackground("#333333").setFontColor("#ffffff");
+  }
+  return sheet;
+}
+
+/**
+ * ลงทะเบียนผู้ใช้ใหม่ (พร้อมระบบ LockService ป้องกันข้อมูลชนกัน)
+ */
+function registerUser(username, email, password) {
+  if (!username || !email || !password) {
+    return { success: false, message: "ข้อมูลไม่ครบถ้วน พันธสัญญาถูกยกเลิก!" };
+  }
+  
+  var cleanEmail = String(email).trim().toLowerCase();
+  var cleanUsername = String(username).trim();
+  var lock = LockService.getScriptLock();
+  
+  try {
+    // รอ Lock สูงสุด 10 วินาทีเพื่อป้องกันคนกดลงทะเบียนพร้อมกัน
+    lock.waitLock(10000);
+    
+    var sheet = getTargetSheet();
+    var data = sheet.getDataRange().getValues();
+    
+    // 💡 Smart Search: ตรวจสอบว่าอีเมลซ้ำหรือไม่ (ค้นหาทุกคอลัมน์ในแถว เพื่อรองรับทั้งชีตแบบเก่า 6 คอลัมน์ และใหม่ 7 คอลัมน์)
+    for (var i = 1; i < data.length; i++) {
+      for (var col = 0; col < data[i].length; col++) {
+        if (String(data[i][col]).trim().toLowerCase() === cleanEmail) {
+          return { success: false, message: "อีเมลนี้ถูกวิญญาณดวงอื่นสิงสู่ไปแล้ว! (อีเมลซ้ำในระบบ)" };
+        }
+      }
+    }
+    
+    var token = Utilities.getUuid();
+    var hashedPassword = hashPassword(password, cleanEmail);
+    var userId = "ID-" + Utilities.getUuid().slice(0, 8).toUpperCase();
+    // ✅ แก้ไขบัคจริงใน Sheets: ใส่ ' นำหน้าเพื่อให้ Sheets บันทึกเป็นข้อความ (String) ป้องกันการแปลงเป็นเลขย่อ Scientific Notation (1.72E+12)
+    var nowTimestamp = "'" + Date.now().toString();
+    
+    // ตรวจสอบโครงสร้างตารางเดิม (หากตารางเดิมเป็นแบบ 6 คอลัมน์ที่ยังไม่มี User ID ให้ปรับแถวให้ตรงกันอัตโนมัติ)
+    var isOldSchema = data.length > 0 && String(data[0][0]).trim().toLowerCase() === "username";
+    var rowData = isOldSchema ? 
+      [cleanUsername, cleanEmail, hashedPassword, "Pending", token, nowTimestamp] : 
+      [userId, cleanUsername, cleanEmail, hashedPassword, "Pending", token, nowTimestamp];
+    
+    // บันทึกแถวใหม่
+    sheet.appendRow(rowData);
+    
+    // ส่งอีเมลยืนยันตัวตน
+    sendVerificationEmail(cleanEmail, cleanUsername, token);
+    
+    return { success: true, message: "พิธีกรรมสำเร็จ! โปรดตรวจสอบกล่องข้อความในอีเมลเพื่อยืนยันจิตวิญญาณ" };
+  } catch (e) {
+    return { success: false, message: "เกิดข้อผิดพลาดจากมิติเร้นลับ: " + e.message };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/**
+ * ส่งอีเมลยืนยันตัวตน
+ */
+function sendVerificationEmail(email, username, token) {
+  // ✅ ใช้ encodeURIComponent เพื่อป้องกัน Token บิดเบือนในบางอีเมลไคลเอนต์
+  var verifyUrl = getAppUrl() + "?action=verify&token=" + encodeURIComponent(token);
+  
+  var htmlBody = `
+    <div style="background-color: #0a0a0a; color: #ffffff; padding: 30px; font-family: 'Courier New', Courier, monospace; border: 2px solid #8b0000; text-align: center; max-width: 500px; margin: 0 auto; border-radius: 8px;">
+      <h1 style="color: #ff0000; text-shadow: 0 0 10px #ff0000; letter-spacing: 2px;">คำเชื้อเชิญจากความมืด</h1>
+      <p style="font-size: 16px;">ยินดีต้อนรับคุณ <b>${username}</b> เข้าสู่ทำเนียบวิญญาณ...</p>
+      <p style="color: #aaaaaa; font-size: 14px;">เหลืออีกเพียงก้าวเดียวเท่านั้นเพื่อทำพันธสัญญาให้เสร็จสิ้น (รหัสมีอายุ ${TOKEN_EXPIRY_HOURS} ชั่วโมง)</p>
+      <div style="margin: 30px 0;">
+        <a href="${verifyUrl}" style="background-color: #8b0000; color: white; padding: 14px 28px; text-decoration: none; font-weight: bold; border-radius: 5px; box-shadow: 0 0 15px #ff0000; display: inline-block; font-size: 16px;">[ ยืนยันตัวตนของคุณที่นี่ ]</a>
+      </div>
+      <p style="font-size: 12px; color: #666666; border-top: 1px solid #333333; padding-top: 15px;">หากคุณไม่ได้ลงทะเบียน โปรดมองข้ามอีเมลฉบับนี้ไป... ก่อนที่มันจะสายเกินไป</p>
+    </div>
+  `;
+  
+  try {
+    MailApp.sendEmail({
+      to: email,
+      subject: "⚠️ [โปรดยืนยันตัวตน] พันธสัญญาเลือดระบบลงทะเบียน The Chamber",
+      htmlBody: htmlBody
+    });
+  } catch (err) {
+    console.error("MailApp Error: " + err.message);
+  }
+}
+
+/**
+ * แสดงหน้า Landing Page สำหรับปุ่มกดยืนยันด้วยมือ (ป้องกันบอทอีเมลสแกน)
+ */
+function showVerificationLandingPage(token) {
+  var html = `
+    <!DOCTYPE html>
+    <html>
+    <head>
+      <meta charset="UTF-8">
+      <meta name="viewport" content="width=device-width, initial-scale=1">
+      <title>ยืนยันจิตวิญญาณ - The Chamber</title>
+      <style>
+        body { background: #0a0a0a; color: #fff; font-family: 'sans-serif'; text-align: center; padding: 50px 20px; margin: 0; }
+        .box { max-width: 450px; margin: 0 auto; border: 2px solid #8b0000; padding: 40px 25px; border-radius: 12px; box-shadow: 0 0 30px rgba(255,0,0,0.3); background: #111; }
+        h1 { color: #ff0000; text-shadow: 0 0 15px #ff0000; }
+        p { color: #ccc; line-height: 1.6; }
+        .btn { background: #8b0000; color: white; border: none; padding: 15px 30px; font-size: 1.1rem; font-weight: bold; border-radius: 6px; cursor: pointer; margin-top: 25px; transition: all 0.3s; box-shadow: 0 0 15px rgba(255,0,0,0.5); }
+        .btn:hover { background: #ff3333; transform: scale(1.05); }
+        .loader { display: none; margin: 20px auto; border: 3px solid #333; border-top: 3px solid #ff0000; border-radius: 50%; width: 35px; height: 35px; animation: spin 0.8s linear infinite; }
+        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+      </style>
+    </head>
+    <body>
+      <div class="box" id="contentBox">
+        <div style="font-size: 3.5rem;">🦇</div>
+        <h1>ยืนยันการลงทะเบียน</h1>
+        <p>เพื่อป้องกันระบบสแกนอัตโนมัติ กรุณากดปุ่มด้านล่างเพื่อเสร็จสิ้นพิธีกรรม</p>
+        <button class="btn" id="btnConfirm" onclick="doVerify()">[ คลิกเพื่อทำพันธสัญญาให้สมบูรณ์ ]</button>
+        <div class="loader" id="loader"></div>
+        <p id="msg" style="margin-top: 20px; font-weight: bold;"></p>
+      </div>
+      <script>
+        function doVerify() {
+          document.getElementById('btnConfirm').style.display = 'none';
+          document.getElementById('loader').style.display = 'block';
+          google.script.run
+            .withSuccessHandler(function(res) {
+              document.getElementById('contentBox').innerHTML = res;
+            })
+            .withFailureHandler(function(err) {
+              document.getElementById('loader').style.display = 'none';
+              document.getElementById('btnConfirm').style.display = 'inline-block';
+              document.getElementById('msg').style.color = 'red';
+              document.getElementById('msg').innerText = 'เกิดข้อผิดพลาด: ' + err.message;
+            })
+            .handleVerificationServer('${token}');
+        }
+      </script>
+    </body>
+    </html>
+  `;
+  return HtmlService.createHtmlOutput(html);
+}
+
+/**
+ * ตรวจสอบและยืนยัน Token ด้านเซิร์ฟเวอร์
+ */
+function handleVerificationServer(token) {
+  var resultHtml = handleVerification(token);
+  return resultHtml.getContent();
+}
+
+/**
+ * จัดการเมื่อผู้ใช้หรือปุ่มคลิกยืนยันตัวตน (V2 Real-World Bulletproof Edition)
+ */
+function handleVerification(token) {
+  var sheet = getTargetSheet();
+  var data = sheet.getDataRange().getValues();
+  var now = Date.now();
+  var expiryMillis = TOKEN_EXPIRY_HOURS * 60 * 60 * 1000;
+  var targetToken = String(token).trim();
+  
+  for (var i = 1; i < data.length; i++) {
+    // 💡 Smart Column Search: ค้นหา Token ในทุกคอลัมน์ของแถว (รองรับทั้งชีตแบบเก่า 6 คอลัมน์ และแบบใหม่ 7 คอลัมน์)
+    var tokenColIndex = -1;
+    for (var col = 0; col < data[i].length; col++) {
+      if (String(data[i][col]).trim() === targetToken) {
+        tokenColIndex = col;
+        break;
+      }
+    }
+    
+    if (tokenColIndex !== -1) {
+      // ค้นหาคอลัมน์สถานะ (Status) โดยดูจากค่า "Pending" หรือ "Verified" หรือใช้คอลัมน์ก่อนหน้า Token
+      var statusColIndex = -1;
+      for (var c = 0; c < data[i].length; c++) {
+        var val = String(data[i][c]).trim();
+        if (val === "Pending" || val === "Verified") {
+          statusColIndex = c;
+          break;
+        }
+      }
+      if (statusColIndex === -1) {
+        statusColIndex = tokenColIndex > 0 ? tokenColIndex - 1 : 4;
+      }
+      
+      var currentStatus = String(data[i][statusColIndex]).trim();
+      if (currentStatus === "Verified") {
+        return HtmlService.createHtmlOutput("<div style='padding:30px;font-family:sans-serif;text-align:center;background:#111;color:#fff;max-width:500px;margin:50px auto;border:2px solid orange;border-radius:10px;'><h1 style='color:orange;'>⚠️ รหัสยืนยันนี้เคยถูกใช้งานไปแล้ว!</h1><p style='color:#ccc;line-height:1.6;'>สถานะบัญชีของคุณคือ <b>Verified</b> เรียบร้อยแล้ว สามารถกลับไปเข้าสู่ระบบได้ทันที</p><br><a href='" + getAppUrl() + "' style='color:#fff;background:#444;padding:12px 25px;text-decoration:none;border-radius:5px;font-weight:bold;display:inline-block;'>กลับไปหน้าเข้าสู่ระบบ</a></div>");
+      }
+      
+      // ค้นหาคอลัมน์ Timestamp (คอลัมน์สุดท้าย หรือหลัง Token)
+      var timestampColIndex = tokenColIndex + 1 < data[i].length ? tokenColIndex + 1 : data[i].length - 1;
+      var rawTimeStr = String(data[i][timestampColIndex]).replace(/[^0-9]/g, '');
+      var createdAt = parseInt(rawTimeStr, 10) || 0;
+      var ageInHours = ((now - createdAt) / (1000 * 60 * 60)).toFixed(1);
+      
+      if (createdAt > 0 && (now - createdAt) > expiryMillis) {
+        return HtmlService.createHtmlOutput("<div style='padding:30px;font-family:sans-serif;text-align:center;background:#111;color:#fff;max-width:500px;margin:50px auto;border:2px solid red;border-radius:10px;'><h1 style='color:red;'>⏳ Token ของท่านหมดอายุแล้ว!</h1><p style='color:#ccc;line-height:1.6;'>รหัสนี้ถูกสร้างมาแล้ว <b>" + ageInHours + " ชั่วโมง</b> (กำหนดอายุไว้สูงสุด " + TOKEN_EXPIRY_HOURS + " ชั่วโมง)<br>โปรดกลับไปที่หน้าเว็บเพื่อทำการลงทะเบียนใหม่อีกครั้ง</p><br><a href='" + getAppUrl() + "' style='color:#fff;background:#8b0000;padding:12px 25px;text-decoration:none;border-radius:5px;font-weight:bold;display:inline-block;'>กลับไปหน้าลงทะเบียน</a></div>");
+      }
+      
+      // ✅ อัปเดตสถานะเป็น Verified ในคอลัมน์ Status อย่างแม่นยำ (Row i + 1, Column statusColIndex + 1)
+      sheet.getRange(i + 1, statusColIndex + 1).setValue("Verified");
+      
+      var output = `
+        <div style="padding:30px;font-family:sans-serif;text-align:center;background:#111;color:#fff;max-width:500px;margin:50px auto;border:2px solid #8b0000;border-radius:10px;box-shadow:0 0 30px rgba(255,0,0,0.4);">
+          <h1 style="color:#ff0000; text-shadow: 0 0 20px #ff0000; font-size: 2.2rem; margin-bottom:10px;">🔥 ปลดล็อกดวงวิญญาณสำเร็จ!</h1>
+          <p style="color:#fff; font-size:1.1rem; line-height:1.6;">ยินดีด้วย... พันธสัญญาของคุณเสร็จสมบูรณ์แล้ว คุณสามารถกลับไปยังประตูทางเข้าเพื่อเข้าสู่ระบบได้ทันที</p>
+          <div style="font-size:4rem; margin:20px 0;">👁️</div>
+          <a href="${getAppUrl()}" style="color:#fff; background:#8b0000; padding:14px 28px; text-decoration:none; border-radius:6px; font-weight:bold; display:inline-block; box-shadow:0 0 15px rgba(255,0,0,0.5);font-size:1.1rem;">ไปยังหน้าเข้าสู่ระบบทันที</a>
+        </div>
+      `;
+      return HtmlService.createHtmlOutput(output);
+    }
+  }
+  return HtmlService.createHtmlOutput("<div style='padding:30px;font-family:sans-serif;text-align:center;background:#111;color:#fff;max-width:550px;margin:50px auto;border:2px solid red;border-radius:10px;'><h1 style='color:red;'>❌ ไม่พบรหัส Token นี้ในตารางชีต!</h1><p style='color:#ccc;line-height:1.6;text-align:left;background:#222;padding:15px;border-radius:6px;'><b>🚨 สาเหตุหลักที่ทำให้ไม่เปลี่ยนสถานะจาก Pending:</b><br>1. <b>ลืมกดเลือก New Version ตอน Deploy (อันดับ 1!):</b> ใน Apps Script หากคุณแก้โค้ดแล้วกด Save (Ctrl+S) เฉยๆ ลิงก์ Web App เดิมจะยังรันโค้ดเก่าอยู่เสมอ! คุณต้องไปที่ <b>Deploy > Manage deployments > ไอคอนดินสอ (Edit) > เลือก New version > Deploy</b><br>2. <b>ตำแหน่งคอลัมน์ในชีตไม่ตรงกัน:</b> หากคุณทดสอบกับตารางชีตที่สร้างไว้ก่อนหน้าที่จะเพิ่ม User ID คอลัมน์ Token จะสลับช่องกัน (แต่โค้ดเวอร์ชันล่าสุดนี้ได้เพิ่มระบบ Smart Search ค้นหาอัตโนมัติให้แล้ว!)<br>3. <b>บอทอีเมลสแกนไปแล้ว:</b> ในเวอร์ชันก่อนหน้าระบบ Anti-Bot บอทของอีเมลจะกดลิงก์ GET ทันทีที่อีเมลถึงกล่องข้อความ</p><br><a href='" + getAppUrl() + "' style='color:#fff;background:#444;padding:12px 25px;text-decoration:none;border-radius:5px;font-weight:bold;display:inline-block;'>กลับหน้าแรก</a></div>");
+}
+
+/**
+ * ตรวจสอบการเข้าสู่ระบบ
+ */
+function loginUser(email, password) {
+  if (!email || !password) {
+    return { success: false, message: "โปรดระบุอีเมลและรหัสผ่านให้ครบถ้วน!" };
+  }
+  
+  var cleanEmail = String(email).trim().toLowerCase();
+  var sheet = getTargetSheet();
+  var data = sheet.getDataRange().getValues();
+  var hashedInputPassword = hashPassword(password, cleanEmail);
+  
+  for (var i = 1; i < data.length; i++) {
+    // 💡 Smart Search: ค้นหาอีเมลในทุกคอลัมน์ของแถว (รองรับทั้งชีตแบบ 6 และ 7 คอลัมน์)
+    var emailColIndex = -1;
+    for (var col = 0; col < data[i].length; col++) {
+      if (String(data[i][col]).trim().toLowerCase() === cleanEmail) {
+        emailColIndex = col;
+        break;
+      }
+    }
+    
+    if (emailColIndex !== -1) {
+      // รหัสผ่าน (Password Hash) จะอยู่ถัดจากคอลัมน์อีเมลเสมอ
+      var passwordColIndex = emailColIndex + 1;
+      // สถานะ (Status) จะอยู่ถัดจากรหัสผ่านเสมอ (หรือหาจากค่า Pending/Verified)
+      var statusColIndex = emailColIndex + 2;
+      for (var c = 0; c < data[i].length; c++) {
+        var val = String(data[i][c]).trim();
+        if (val === "Pending" || val === "Verified") {
+          statusColIndex = c;
+          break;
+        }
+      }
+      
+      if (String(data[i][passwordColIndex]) === hashedInputPassword) {
+        var currentStatus = String(data[i][statusColIndex]).trim();
+        if (currentStatus === "Verified") {
+          var userIdVal = "ID-LEGACY";
+          var usernameVal = String(data[i][0]);
+          if (emailColIndex === 2) { // 7 คอลัมน์: 0=userId, 1=username, 2=email
+            userIdVal = String(data[i][0]);
+            usernameVal = String(data[i][1]);
+          } else if (emailColIndex === 1) { // 6 คอลัมน์: 0=username, 1=email
+            userIdVal = "ID-" + String(data[i][0]).slice(0, 4).toUpperCase();
+            usernameVal = String(data[i][0]);
+          }
+          
+          return { 
+            success: true, 
+            message: "ผ่านเกณฑ์! ประตูแห่งความมืดกำลังเปิดต้อนรับท่าน...",
+            userData: { userId: userIdVal, username: usernameVal, email: cleanEmail }
+          };
+        } else {
+          return { success: false, message: "ดวงวิญญาณนี้ยังไม่ได้ยืนยันตัวตนผ่านอีเมล! (โปรดเช็คกล่องข้อความ)" };
+        }
+      } else {
+        return { success: false, message: "รหัสผ่านไม่ถูกต้อง... ความมืดปฏิเสธคุณ!" };
+      }
+    }
+  }
+  return { success: false, message: "ไม่พบอีเมลนี้ในทำเนียบคนตาย (กรุณาลงทะเบียนก่อน)" };
+}
